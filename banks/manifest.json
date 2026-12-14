@@ -1,0 +1,48 @@
+{
+  "zenph": {
+    "parts": [
+      "zenph-01.part"
+    ],
+    "size": 13331320,
+    "sha256": "d73d9bf0bfca967529a05311da63ad11071ebac64d0ada99d3cce1622ecf28db"
+  },
+  "nice": {
+    "parts": [
+      "nice-01.part",
+      "nice-02.part",
+      "nice-03.part",
+      "nice-04.part",
+      "nice-05.part",
+      "nice-06.part",
+      "nice-07.part",
+      "nice-08.part",
+      "nice-09.part",
+      "nice-10.part",
+      "nice-11.part",
+      "nice-12.part"
+    ],
+    "size": 214870414,
+    "sha256": "f2912e65d02f7f65032451c65aa734e442054bb374cc641d4725e3dd107df77e"
+  },
+  "salamander": {
+    "parts": [
+      "salamander-01.part",
+      "salamander-02.part",
+      "salamander-03.part",
+      "salamander-04.part",
+      "salamander-05.part",
+      "salamander-06.part"
+    ],
+    "size": 98841158,
+    "sha256": "20fe65bde298bf50db31467d08c46c72f0346e148d5b49f30f747801c00b61a1"
+  },
+  "iowa": {
+    "parts": [
+      "iowa-01.part",
+      "iowa-02.part",
+      "iowa-03.part"
+    ],
+    "size": 49236106,
+    "sha256": "e7d8d39b0aa0418de66c5ba578896aec70397f2c66e34f8c8edf6dfdf19785d1"
+  }
+}
