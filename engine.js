@@ -1,12 +1,22 @@
 /* Piano 11 — render locally in a worker at 48 kHz; no MIDI or audio is uploaded. */
 'use strict';
-importScripts('vendor/spessa.js','vendor/lamejs.js','presets.js');
+importScripts('cache.js?v=1','vendor/spessa.js','vendor/lamejs.js','presets.js');
 const {BasicSoundBank, BasicMIDI, SpessaSynthProcessor, SoundBankLoader,SpessaLog} = Spessa;
 SpessaLog.setLogLevel(false,false,false);
 const SR = 48000, block=128;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const gain=db=>10**(db/20);
-let loaded,score;
+let loaded,score,midiHash;
+// Increment whenever render/encoder behavior changes; preset values, all UI
+// settings, MIDI bytes, codec and the manifest's bank SHA are separate inputs.
+const RENDER_VERSION='P11-2026.12-audio-1';
+function mp3ID(options,preset,spec){
+  const keys=Object.keys(options).sort().map(k=>[k,options[k]]);
+  return 'mp3:1:'+P11Cache.sha256(new TextEncoder().encode(JSON.stringify([
+    RENDER_VERSION,SR,2,'lamejs-1.2.7',320,'CBR',midiHash,preset,keys,spec.sha256
+  ])));
+}
+
 const send=(type,fields={})=>postMessage({type,...fields});
 let lastTime=0;
 function progress(n,label,force=false){
@@ -93,17 +103,28 @@ function timeEvents(s,opts,preset){
   events.sort((a,b)=>a.s-b.s||a.t-b.t);
   return events;
 }
-async function fetchBank(name,manifest){
-  if(loaded?.name===name)return loaded.sf;
+async function fetchBank(name,manifest,session){
+  const spec=manifest[name],id=P11Cache.bankID(name,spec);
+  if(loaded?.id===id){session.bank='ram';return loaded.sf}
   loaded=null;
-  const spec=manifest[name],buf=new Uint8Array(spec.size);
+  if(session.epoch!=null){
+    progress(2,'Kiểm tra bộ tiếng đã lưu',true);
+    const local=await P11Cache.read(id,spec);
+    if(local){
+      progress(26,'Dùng bộ tiếng đã lưu trên máy',true);
+      session.bank='hit';
+      return decodeBank(id,local.buffer);
+    }
+  }
+  progress(3,'Tải bộ tiếng từ trang',true);
+  const buf=new Uint8Array(spec.size);
   let offset=0;
   for (let i=0;i<spec.parts.length;i++){
     const file=spec.parts[i];
     let ok=false;
     for(let attempt=0;attempt<2&&!ok;attempt++){
       try{
-        const res=await fetch('banks/'+encodeURIComponent(file),attempt?{cache:'reload'}:{});
+        const res=await fetch('banks/'+encodeURIComponent(file)+'?sha='+spec.sha256,attempt?{cache:'reload'}:{});
         if(!res.ok)throw Error('HTTP '+res.status);
         const start=offset;
         if(res.body){
@@ -120,14 +141,35 @@ async function fetchBank(name,manifest){
     }
   }
   requireValid(offset===spec.size&&String.fromCharCode(...buf.slice(0,4))==='RIFF','Bộ tiếng thiếu dữ liệu. Hãy tải lại trang và kiểm tra thư mục banks.');
+  progress(25,'Kiểm tra dữ liệu bộ tiếng',true);
+  requireValid(P11Cache.sha256(buf)===spec.sha256,'Bộ tiếng không khớp mã SHA-256. Kiểm tra các tệp .part và manifest.json trên trang.');
+  if(session.epoch!=null){
+    progress(26,'Lưu bộ tiếng trên máy',true);
+    session.bank=await P11Cache.save({id,kind:'bank',name,digest:spec.sha256},buf,session.epoch);
+  }
+  return decodeBank(id,buf);
+}
+async function decodeBank(id,buf){
   progress(26,'Chuẩn bị mẫu đàn',true);
   await BasicSoundBank.ready;
   let sf;
   try{sf=SoundBankLoader.fromArrayBuffer(buf.buffer,{copySampleData:false})}catch{throw Error('Không đọc được bộ tiếng. Hãy kiểm tra các tệp .part trong banks.')}
-  loaded={name,sf};return sf;
+  loaded={id,sf};return sf;
 }
-async function synthesize(opt,manifest){
-  const p=P11[opt.instrument-1];let sf=await fetchBank(p.bank,manifest);
+async function synthesize(opt,manifest,remember){
+  const p=P11[opt.instrument-1],spec=manifest[p.bank];
+  const session={epoch:remember?await P11Cache.epoch():null,bank:remember?'unavailable':'off',output:remember?'unavailable':'off'};
+  const key=mp3ID(opt,p,spec);
+  if(session.epoch!=null){
+    progress(1,'Tìm bản MP3 đã lưu trên máy',true);
+    const hit=await P11Cache.read(key);
+    if(hit){
+      const mp3=new Blob([hit.buffer],{type:'audio/mpeg'});
+      send('ready',{mp3,stats:hit.stats,duration:hit.duration,bank:'skipped',output:'hit'});
+      return;
+    }
+  }
+  let sf=await fetchBank(p.bank,manifest,session);
   requireValid(sf.presets.some(x=>x.program===p.program&&x.bankMSB===0),'Không tìm thấy tiếng đàn trong bộ mẫu.');
 
   const synth=new SpessaSynthProcessor(SR,{maxBufferSize:block,eventsEnabled:false,effectsEnabled:false,decodedSampleBudget:96*1024*1024});
@@ -162,7 +204,14 @@ async function synthesize(opt,manifest){
   const stats=master(L,R,opt.target);
   progress(79,'Mã hóa MP3 · 320 kbps',true);
   const mp3=encode(L,R);
-  send('ready',{mp3,stats,duration:size/SR});
+  if(session.epoch!=null){
+    progress(99,'Lưu MP3 trên máy',true);
+    try{
+      const bytes=new Uint8Array(await mp3.arrayBuffer());
+      session.output=await P11Cache.save({id:key,kind:'mp3',digest:P11Cache.sha256(bytes),stats,duration:size/SR},bytes,session.epoch);
+    }catch{session.output='unavailable'}
+  }
+  send('ready',{mp3,stats,duration:size/SR,bank:session.bank,output:session.output});
 }
 // Two-section K weighting and BS.1770 gated 400 ms blocks with 75% overlap.
 function biquad(x,b0,b1,b2,a1,a2){
@@ -294,11 +343,12 @@ function encode(L,R){
 self.onmessage=async({data})=>{
   try{
     if(data.action==='read'){
+      midiHash=P11Cache.sha256(new Uint8Array(data.midi));
       score=readScore(data.midi);
       send('score',score.summary);
     }else if(data.action==='render'){
       requireValid(!!score,'Chưa có bản MIDI.');
-      await synthesize(data.options,data.manifest);
+      await synthesize(data.options,data.manifest,data.remember);
     }
   }catch(e){send('error',{message:e.message||'Không thể dựng âm thanh.'})}
 };

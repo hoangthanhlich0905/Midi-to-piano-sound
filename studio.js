@@ -19,6 +19,63 @@ function time(sec){sec=Math.max(0,Math.round(sec))||0;return Math.floor(sec/60)+
 function dec(x){return String(x).replace('.',',').replace('-','−')}
 function meter(el){el.style.setProperty('--pos',100*(el.value-el.min)/(el.max-el.min)+'%')}
 function status(s,err=false){$('status').classList.toggle('error',err);$('status').textContent=s}
+const prefKey='Piano11:remember:'+new URL('./',location.href).pathname;
+let stored=[],clearing=false,statsRequest=0;
+try{$('remember').checked=localStorage.getItem(prefKey)!=='off'}catch{}
+function storeButtons(){
+  const busy=reading||rendering||clearing;
+  $('remember').disabled=busy||stored===null;
+  $('clearMP3').disabled=busy||!stored?.some(r=>r.kind==='mp3');
+  $('clearAll').disabled=busy||!stored?.length;
+}
+function storeText(){
+  storeButtons();
+  if(stored===null){
+    $('storedSize').textContent='Không khả dụng';
+    $('storedInfo').textContent='Trình duyệt chặn lưu trữ. Dựng và tải MP3 vẫn hoạt động.';return;
+  }
+  const sum=rows=>dec((rows.reduce((n,e)=>n+e.bytes,0)/1048576).toFixed(1))+' MiB';
+  const bank=P11[options.instrument-1].bank, spec=manifest?.[bank];
+  const banks=stored.filter(r=>r.kind==='bank'), tracks=stored.filter(r=>r.kind==='mp3');
+  const active=spec&&banks.some(r=>r.id===P11Cache.bankID(bank,spec));
+  $('storedSize').textContent=!$('remember').checked?'Đã tắt lưu':stored.length?sum(stored):'Tự lưu bộ tiếng và MP3';
+  $('storedInfo').textContent=banks.length+' bộ tiếng ('+sum(banks)+') · '+tracks.length+' MP3 ('+sum(tracks)+').'+
+    (spec&&$('remember').checked?(active?' Bộ tiếng đang chọn đã có trên máy.':' Bộ tiếng đang chọn chưa được lưu.'):'');
+}
+async function updateStorage(){
+  const ticket=++statsRequest;
+  const rows=await P11Cache.summary();
+  if(ticket!==statsRequest)return;
+  stored=rows;storeText();
+}
+function cacheNote(m){
+  if(m.output==='hit')return 'Dùng MP3 đã lưu · Không cần tải bộ tiếng hoặc dựng lại.';
+  const bank={hit:'Dùng bộ tiếng đã lưu',saved:'Đã tải và lưu bộ tiếng',ram:'Dùng lại bộ tiếng trong phiên',
+    off:'Không lưu bộ tiếng',quota:'Không đủ chỗ lưu bộ tiếng',unavailable:'Chưa lưu được bộ tiếng',cleared:'Bộ nhớ vừa được xóa'};
+  const track={saved:'đã lưu MP3',quota:'không đủ chỗ lưu MP3',off:'đã tắt lưu',unavailable:'không lưu được MP3',cleared:'không lưu MP3'};
+  return (bank[m.bank]||'Đã dựng')+' · '+(track[m.output]||'đã dựng MP3')+'.';
+}
+$('remember').onchange=()=>{
+  try{localStorage.setItem(prefKey,$('remember').checked?'on':'off')}catch{}
+  $('storageMessage').textContent=$('remember').checked?'Đã bật lưu cho các lần dựng tới.':'Đã tắt đọc và ghi bộ nhớ đệm. Bản lưu cũ vẫn còn đến khi bạn xóa.';
+  storeText();
+};
+async function erase(onlyAudio){
+  if(clearing||reading||rendering)return;
+  if(!window.confirm(onlyAudio?'Xóa tất cả MP3 đã lưu trong Piano 11 trên trình duyệt này?':'Xóa bộ tiếng và MP3 của Piano 11 trên trình duyệt này? Bạn sẽ cần tải lại bộ tiếng khi dựng bài mới.'))return;
+  clearing=true;syncButtons();$('storageMessage').textContent='Đang xóa…';
+  const ok=await P11Cache.clear(onlyAudio);
+  if(ok){
+    if(!onlyAudio)terminate();
+    if(url)clearAudio();
+    status('Đã xóa bản lưu trên máy. Các tệp đã tải về không bị ảnh hưởng.');
+  }
+  await updateStorage();clearing=false;syncButtons();
+  $('storageMessage').textContent=ok?(onlyAudio?'Đã xóa MP3 đã lưu.':'Đã xóa cả bộ tiếng và MP3.'):'Chưa xóa được. Hãy kiểm tra quyền lưu trữ của trình duyệt.';
+}
+$('clearMP3').onclick=()=>erase(true);
+$('clearAll').onclick=()=>erase(false);
+window.addEventListener('focus',updateStorage);
 function setupControls(){
   controls.forEach(([id,label,min,max,step,def,unit],i)=>{
     const box=document.createElement('div');box.className='control';
@@ -49,6 +106,7 @@ function displayControl(id,unit){
   $('val-'+id).textContent=value;el.setAttribute('aria-valuetext',value);
 }
 function redrawControls(){
+  storeText();
   controls.forEach(([id,,,,,,unit])=>displayControl(id,unit));
   const p=P11[options.instrument-1];$('select').value=p.id;
   for(const v of P11)$('p'+v.id).setAttribute('aria-pressed',v===p);
@@ -67,7 +125,8 @@ function progress(on,value=0){
   $('progress').hidden=!on;$('progress').value=value;$('cancel').hidden=!on;
 }
 function syncButtons(){
-  const busy=reading||rendering, disabled=busy||!manifest||!score;
+  storeButtons();
+  const busy=reading||rendering||clearing, disabled=busy||!manifest||!score;
   for(const b of document.querySelectorAll('.preset,.control input,#select,#reset'))b.disabled=busy;
   $('listen').disabled=disabled;$('export').disabled=disabled;$('export').hidden=!!url;$('download').hidden=!url;
   $('seek').disabled=!url;$('replace').disabled=busy;$('demo').disabled=busy;$('pick').disabled=busy;
@@ -86,7 +145,7 @@ function clearAudio(){
 function invalidate(){
  if(!score||reading||rendering)return;
  if(url)clearAudio();position();draw();syncButtons();
- status('Đã chỉnh cấu hình. Nhấn Nghe thử hoặc Xuất MP3 để dựng lại.');
+ status('Đã chỉnh cấu hình. Nhấn Nghe thử hoặc Xuất MP3 để tìm bản đã lưu hoặc dựng bản mới.');
 }
 function draw(){
  if(!score||$('loaded').hidden)return;
@@ -104,7 +163,7 @@ function draw(){
 }
 function createWorker(){
  if(worker)return;
- const w=new Worker('engine.js');worker=w;
+ const w=new Worker('engine.js?v=p11c1');worker=w;
  w.onerror=e=>{e.preventDefault();if(w===worker)fail('Không khởi động được bộ dựng. Hãy mở trang qua HTTPS và kiểm tra thư mục vendor.')};
  w.onmessage=({data:m})=>{
    if(w!==worker)return;
@@ -115,7 +174,7 @@ function createWorker(){
      $('title').textContent=fileName;$('title').title=fileName;
      $('facts').textContent=m.count.toLocaleString('vi-VN')+' nốt  ·  '+m.tempo+' BPM ban đầu  ·  '+(m.pedalCount?'Pedal MIDI':'Nối đuôi tự động');
      draw();position();syncButtons();
-     status(manifest?'Sẵn sàng. Bộ tiếng sẽ tải khi bạn nghe hoặc xuất.':'Chưa đọc được danh mục bộ tiếng. Hãy tải lại trang.',!manifest);
+     status(manifest?'Sẵn sàng. Chọn Nghe thử hoặc Xuất MP3 để dùng bản lưu hoặc dựng mới.':'Chưa đọc được danh mục bộ tiếng. Hãy tải lại trang.',!manifest);
    }else if(m.type==='progress'){
      progress(true,m.value);status(m.label+' · '+m.value+'%');
    }else if(m.type==='ready'){
@@ -123,7 +182,8 @@ function createWorker(){
      url=URL.createObjectURL(m.mp3);audio.src=url;
      const p=P11[options.instrument-1],name=(fileName+' - '+p.number+' '+p.name+'.mp3').replace(/[\\/:*?"<>|]/g,'-');
      $('download').href=url;$('download').download=name;syncButtons();
-     status('Đã dựng · '+dec((m.mp3.size/1e6).toFixed(2))+' MB · '+dec(m.stats.lufs)+' LUFS trước mã hóa.');
+     updateStorage();
+     status(cacheNote(m)+' '+dec((m.mp3.size/1e6).toFixed(2))+' MB · '+dec(m.stats.lufs)+' LUFS trước mã hóa.');
      if(job==='listen')play();else $('download').focus({preventScroll:true});
    }
  };
@@ -135,7 +195,7 @@ function fail(message){
  status(message||'Có lỗi khi dựng âm thanh.',true);syncButtons();
 }
 async function openMidi(file,isDemo=false){
- if(rendering||reading)return;
+ if(rendering||reading||clearing)return;
  const token=++serial;reading=true;syncButtons();
  try{
    if(!isDemo&&(!file||!/[.]midi?$/i.test(file.name)||file.size>8388608))throw Error('Chọn tệp .mid hoặc .midi tối đa 8 MB.');
@@ -149,7 +209,7 @@ async function openMidi(file,isDemo=false){
  }catch(e){if(token===serial)fail(e.message)}
 }
 function render(action){
- if(!score||!manifest||rendering||reading)return;
+ if(!score||!manifest||rendering||reading||clearing)return;
  if(!manifest[P11[options.instrument-1].bank])return fail('Bộ tiếng này không có trong danh mục. Kiểm tra thư mục banks.');
  if(!worker){
    createWorker();
@@ -157,14 +217,14 @@ function render(action){
    worker.postMessage({action:'read',midi:source});
  }
  job=action;rendering=true;syncButtons();progress(true,1);status('Chuẩn bị âm thanh…');
- worker.postMessage({action:'render',options,manifest});
+ worker.postMessage({action:'render',options,manifest,remember:$('remember').checked});
 }
 function play(){audio.play().catch(()=>{if(url)status('Bản nhạc đã sẵn sàng. Chạm Phát để nghe.')})}
 $('listen').onclick=()=>{if(!url)render('listen');else if(audio.paused)play();else audio.pause()};
 $('export').onclick=()=>render('export');
 $('cancel').onclick=()=>{
  serial++;terminate();rendering=reading=false;progress(false);if(!score){$('intro').hidden=false;$('loaded').hidden=true}
- status('Đã hủy. Bạn có thể thử lại.');syncButtons();
+ updateStorage();status('Đã hủy. Bạn có thể thử lại.');syncButtons();
 };
 $('seek').oninput=()=>{if(url&&Number.isFinite(audio.duration)){audio.currentTime=audio.duration*($('seek').value/1000);position()}};
 for(let ev of ['play','pause','ended'])audio.addEventListener(ev,listening);
@@ -178,13 +238,13 @@ document.addEventListener('dragover',e=>{e.preventDefault();document.body.classL
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('dragging')});
 document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('dragging');if(e.dataTransfer?.files?.length)openMidi(e.dataTransfer.files[0])});
 window.addEventListener('resize',draw);
-setupControls();syncButtons();
+setupControls();syncButtons();updateStorage();
 (async()=>{
   try{
     if(location.protocol==='file:')throw Error('Đây là trang web tĩnh. Hãy mở bằng GitHub Pages hoặc máy chủ HTTP thay vì mở file trực tiếp.');
-    const res=await fetch('banks/manifest.json');if(!res.ok)throw Error('Không thấy banks/manifest.json. Hãy tải đủ thư mục banks và giữ nguyên tên.');
+    const res=await fetch('banks/manifest.json',{cache:'no-cache'});if(!res.ok)throw Error('Không thấy banks/manifest.json. Hãy tải đủ thư mục banks và giữ nguyên tên.');
     const spec=await res.json();
-    if(!P11.every(p=>Array.isArray(spec[p.bank]?.parts)&&spec[p.bank].size>0))throw Error('Danh mục bộ tiếng không đầy đủ.');
+    if(!P11.every(p=>Array.isArray(spec[p.bank]?.parts)&&spec[p.bank].parts.length>0&&Number.isSafeInteger(spec[p.bank].size)&&spec[p.bank].size>0&&spec[p.bank].size<=256*1048576&&/^[0-9a-f]{64}$/.test(spec[p.bank].sha256)))throw Error('Danh mục bộ tiếng không đầy đủ.');
     manifest=spec;redrawControls();syncButtons();if(score&&!rendering)status('MIDI đã sẵn sàng. Chọn Nghe thử hoặc Xuất MP3.');
   }catch(e){status(e.message||'Không tải được danh mục bộ tiếng.',true)}
 })();

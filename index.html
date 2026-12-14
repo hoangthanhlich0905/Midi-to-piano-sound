@@ -5,8 +5,8 @@
 <meta name="theme-color" content="#101919"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'">
 <title>Piano 11 · MIDI thành MP3</title>
-<link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="studio.css">
-<script defer src="presets.js"></script><script defer src="studio.js"></script>
+<link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="studio.css?v=p11c1">
+<script defer src="presets.js"></script><script defer src="cache.js?v=1"></script><script defer src="studio.js?v=p11c1"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -58,6 +58,16 @@
   <div id="statusrow"><div id="status" role="status" aria-live="polite">Chọn tệp hoặc mở bài mẫu để bắt đầu.</div><button class="subtle" id="cancel" hidden>Hủy</button></div>
   <progress aria-label="Tiến độ" max="100" value="0" hidden id="progress"></progress>
   <audio preload="auto" id="audio"></audio>
+  <details id="storage">
+   <summary>Bộ nhớ trên máy <span id="storedSize"></span></summary>
+   <div class="storeBody">
+    <label class="remember"><input id="remember" type="checkbox" checked> Tự lưu bộ tiếng và MP3 trên trình duyệt này</label>
+    <p id="storedInfo"></p>
+    <p>Chọn lại cùng MIDI, tiếng đàn và thông số để dùng lại MP3. Tệp MIDI gốc không được lưu.</p>
+    <div class="row storeButtons"><button class="subtle" id="clearMP3" disabled>Xóa MP3 đã lưu</button><button class="subtle" id="clearAll" disabled>Xóa cả bộ tiếng và MP3</button></div>
+    <p id="storageMessage" role="status" aria-live="polite"></p>
+   </div>
+  </details>
  </div>
  </div>
  <div class="card mobileChoice">
@@ -83,9 +93,10 @@
 <dialog id="guide">
  <div class="row between"><h2>Hướng dẫn nhanh</h2><button class="subtle" id="closeGuide" aria-label="Đóng"><svg><use href="#close"/></svg></button></div>
  <ol><li><b>Chọn MIDI</b> hoặc kéo tệp vào trang. Không cần tải bản nhạc lên máy chủ. Có thể dùng bài mẫu <i>Mây ngâu</i> để nghe thử.</li>
- <li><b>Chọn tiếng đàn.</b> Mặc định là Yamaha Disklavier Pro của Zenph. Lần đầu chỉ tải bộ tiếng đang dùng; nên dùng Wi‑Fi cho bộ lớn. Các track MIDI được chơi bằng cùng một tiếng piano.</li>
+ <li><b>Chọn tiếng đàn.</b> Mặc định là Yamaha Disklavier Pro của Zenph. Chỉ tải bộ tiếng khi cần dựng và chưa có bản lưu; nên dùng Wi‑Fi cho bộ lớn. Các track MIDI được chơi bằng cùng một tiếng piano.</li>
  <li><b>Chỉnh âm.</b> Vang +1,5 dB chỉ áp dụng cho phần vang. Đưa về 0 dB để so với mức nền, kéo hết về trái để tắt. Pedal dùng tín hiệu CC64; nếu không có, chương trình nối đuôi nhẹ. “Đặt lại” khôi phục cả tiếng số 11.</li>
- <li><b>Nghe thử hoặc xuất MP3.</b> Cả hai dựng cùng một bản stereo chất lượng cao. Khi xong, nhấn “Tải MP3”. Đổi bất kỳ thông số nào để dựng bản mới.</li>
+ <li><b>Nghe thử hoặc xuất MP3.</b> Cả hai dựng cùng một bản stereo chất lượng cao. Khi xong, nhấn “Tải MP3”. Đổi bất kỳ thông số nào để dùng bản tương ứng hoặc dựng bản mới.</li>
+ <li><b>Bộ nhớ trên máy.</b> Lần đầu có thể mất thời gian tải bộ tiếng. Trang tự lưu bộ tiếng và kết quả MP3 nếu trình duyệt cho phép. Mở lại cùng MIDI với cùng tiếng và cài đặt để nghe hoặc tải bản đã lưu. Chế độ riêng tư, thiếu dung lượng hay xóa dữ liệu trang có thể làm mất bản lưu. Nếu dùng máy chung, tắt lưu và xóa các bản trước đó.</li>
  </ol>
  <p>Hỗ trợ MIDI loại 0/1, theo nhịp PPQ, tối đa 15 phút sau đổi tốc độ. Trên điện thoại, giữ trang mở trong khi dựng. Nếu thiếu bộ nhớ, thử bài ngắn hoặc bộ Zenph.</p>
 </dialog>
