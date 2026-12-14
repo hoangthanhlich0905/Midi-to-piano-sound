@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101919"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'">
+<title>Piano 11 · MIDI thành MP3</title>
+<link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="studio.css">
+<script defer src="presets.js"></script><script defer src="studio.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="upload" viewBox="0 0 24 24"><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 16V3m-6 6 6-6 6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3M12 3v12m-5-5 5 5 5-5"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></symbol>
+<symbol id="restart" viewBox="0 0 24 24"><path d="M4 10a8.25 8.25 0 1 1 1 7M4 4v6h6"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l14-8Z" fill="currentColor" stroke-width="1.3"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7" stroke-width="2.5"/></symbol>
+<symbol id="mix" viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h8m5 0h3"/><circle cx="10" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<header class="shell">
+ <div class="brand"><img width="36" height="36" src="assets/mark.svg" alt=""><span>Piano <b>11</b></span></div>
+ <div class="head"><span class="secure"><svg><use href="#lock"/></svg> Xử lý trên thiết bị</span>
+ <button id="help" class="subtle"><svg><use href="#info"/></svg>Hướng dẫn</button></div>
+</header>
+<main class="shell">
+ <section class="workspace">
+ <div class="card capture">
+ <input type="file" hidden id="file" accept=".mid,.midi,audio/midi,audio/x-midi">
+ <div id="drop">
+  <div class="hero" id="intro">
+   <div class="introcopy">
+   <span class="eyebrow"><i></i> MIDI &nbsp;→&nbsp; MP3</span>
+   <h1>Thả bản MIDI<br>vào đây</h1>
+   <div class="row start"><button class="primary" id="pick"><svg><use href="#upload"/></svg>Chọn MIDI</button>
+   <button class="text" id="demo">Thử bài mẫu</button></div>
+   <small>.mid hoặc .midi &nbsp;·&nbsp; tối đa 8 MB</small>
+   </div>
+   <img src="assets/grand.svg" alt="" class="grand">
+  </div>
+  <div id="loaded" hidden>
+   <div class="row between"><span class="eyebrow"><i></i> BẢN NHẠC</span><button class="subtle" id="replace"><svg><use href="#upload"/></svg>Đổi MIDI</button></div>
+   <h1 id="title"></h1><div class="facts" id="facts"></div>
+   <div id="roll"><canvas aria-label="Phân bố các nốt trên trục thời gian" id="notes"></canvas><div id="needle"></div></div>
+   <div class="timeline"><label for="seek" class="sr">Tua bản nhạc</label><span id="elapsed">0:00</span><input type="range" id="seek" min="0" max="1000" step="1" value="0" disabled><span id="length">0:00</span></div>
+  </div>
+ </div>
+ <div class="transport">
+  <div class="row between controls">
+  <button class="primary" id="listen" disabled><svg><use id="listenIcon" href="#play"/></svg><span id="listenTitle">Nghe thử</span></button>
+  <div class="codec">MP3 · Stereo<br><span>48 kHz · 320 kbps</span></div>
+  <button class="secondary" id="export" disabled><svg><use href="#down"/></svg><span id="exportTitle">Xuất MP3</span></button>
+  <a id="download" hidden class="secondary" download><svg><use href="#down"/></svg>Tải MP3</a>
+  </div>
+  <div id="statusrow"><div id="status" role="status" aria-live="polite">Chọn tệp hoặc mở bài mẫu để bắt đầu.</div><button class="subtle" id="cancel" hidden>Hủy</button></div>
+  <progress aria-label="Tiến độ" max="100" value="0" hidden id="progress"></progress>
+  <audio preload="auto" id="audio"></audio>
+ </div>
+ </div>
+ <div class="card mobileChoice">
+ <label for="select">Tiếng đàn</label><select id="select" aria-label="Chọn tiếng đàn"></select>
+ <div class="mobileDescription"></div>
+ </div>
+ <section class="card mixer">
+ <div class="row between cardhead">
+ <h2><svg><use href="#mix"/></svg>Chỉnh âm</h2>
+ <button class="subtle" id="reset"><svg><use href="#restart"/></svg>Đặt lại</button>
+ </div>
+ <div class="sliders" id="basic"></div>
+ <details id="advanced"><summary>Điều chỉnh nâng cao</summary><div class="sliders" id="more"></div></details>
+ </section>
+ </section>
+ <aside class="card presets">
+ <div class="row between cardhead"><h2>Tiếng đàn</h2><span class="badge">11 CẤU HÌNH</span></div>
+ <div id="list" role="group" aria-label="Chọn một trong 11 tiếng đàn"></div>
+ <div class="chosen"><div class="row between"><b id="maker"></b><span id="bankSize"></span></div><p id="desc"></p></div>
+ </aside>
+</main>
+<footer class="shell"><span>MIDI của bạn luôn ở trên thiết bị.</span><a target="_blank" rel="noopener" href="credits.html">Nguồn âm thanh &amp; giấy phép ↗</a></footer>
+<dialog id="guide">
+ <div class="row between"><h2>Hướng dẫn nhanh</h2><button class="subtle" id="closeGuide" aria-label="Đóng"><svg><use href="#close"/></svg></button></div>
+ <ol><li><b>Chọn MIDI</b> hoặc kéo tệp vào trang. Không cần tải bản nhạc lên máy chủ. Có thể dùng bài mẫu <i>Mây ngâu</i> để nghe thử.</li>
+ <li><b>Chọn tiếng đàn.</b> Mặc định là Yamaha Disklavier Pro của Zenph. Lần đầu chỉ tải bộ tiếng đang dùng; nên dùng Wi‑Fi cho bộ lớn. Các track MIDI được chơi bằng cùng một tiếng piano.</li>
+ <li><b>Chỉnh âm.</b> Vang +1,5 dB chỉ áp dụng cho phần vang. Đưa về 0 dB để so với mức nền, kéo hết về trái để tắt. Pedal dùng tín hiệu CC64; nếu không có, chương trình nối đuôi nhẹ. “Đặt lại” khôi phục cả tiếng số 11.</li>
+ <li><b>Nghe thử hoặc xuất MP3.</b> Cả hai dựng cùng một bản stereo chất lượng cao. Khi xong, nhấn “Tải MP3”. Đổi bất kỳ thông số nào để dựng bản mới.</li>
+ </ol>
+ <p>Hỗ trợ MIDI loại 0/1, theo nhịp PPQ, tối đa 15 phút sau đổi tốc độ. Trên điện thoại, giữ trang mở trong khi dựng. Nếu thiếu bộ nhớ, thử bài ngắn hoặc bộ Zenph.</p>
+</dialog>
+<noscript>Bạn cần bật JavaScript để chơi bản MIDI.</noscript>
+</body></html>
